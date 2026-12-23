@@ -17,7 +17,8 @@
   OneSignalDeferred.push(async function(OneSignal) {
     await OneSignal.init({
       appId: "9eca8125-a6d3-4592-8e0f-e54ef2213b22",
-      serviceWorkerPath: "OneSignalSDKWorker.js"
+      serviceWorkerPath: "/Material-Flow/OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: "/Material-Flow/" }
     });
   });
 </script>
@@ -76,8 +77,17 @@ $('enableNotices').onclick=async()=>{
     await new Promise((resolve, reject) => {
       window.OneSignalDeferred.push(async OneSignal => {
         try {
-          if (OneSignal.Slidedown?.promptPush) await OneSignal.Slidedown.promptPush();
-          else await OneSignal.Notifications.requestPermission();
+          if (OneSignal.Notifications.permission !== true) {
+            if (OneSignal.Slidedown?.promptPush) await OneSignal.Slidedown.promptPush();
+            else await OneSignal.Notifications.requestPermission();
+          }
+          if (OneSignal.Notifications.permission === true) {
+            await OneSignal.User.PushSubscription.optIn();
+            $('enableNotices').textContent = 'Avisos activados';
+            showNotice('MATERIAL FLOW', 'Permiso concedido. Este dispositivo quedó registrado para recibir avisos.');
+          } else {
+            alert('No se concedió el permiso. En Chrome, permite las notificaciones para este sitio y vuelve a intentarlo.');
+          }
           resolve();
         } catch (err) { reject(err); }
       });
