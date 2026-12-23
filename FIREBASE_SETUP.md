@@ -5,7 +5,7 @@
 - Alta pública limitada a perfiles de técnico.
 - Solicitudes guardadas en Cloud Firestore y sincronizadas en tiempo real.
 - Técnicos consultan únicamente sus solicitudes.
-- Surtidora consulta todas las solicitudes y puede cambiar el estado a En proceso o Surtido.
+- Surtidora entra a un panel exclusivo de surtido: ve pendientes, materiales en proceso e historial de surtidos; puede cambiar el estado a En proceso o Surtido.
 - Administrador puede consultar y actualizar solicitudes y administrar documentos de perfil.
 
 ## Antes de publicar
