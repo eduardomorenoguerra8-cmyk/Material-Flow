@@ -1,9 +1,10 @@
 # MATERIAL FLOW
 
-Prototipo web adaptable a celular y computadora.
+Aplicación web adaptable a celular y computadora para solicitudes individuales de materiales y control de surtido.
 
-## Abrir localmente
-Abre `index.html` en un navegador moderno. Para instalar como PWA y probar el service worker, publica el contenido en GitHub Pages mediante HTTPS.
+## Conexión multiusuario
+Consulta `FIREBASE_SETUP.md` para configurar Firebase Authentication y Cloud Firestore.
+Antes de usarla, publica las reglas incluidas en `FIRESTORE_RULES.txt` y crea los perfiles de surtidora y administrador siguiendo la guía.
 
-## Importante
-Este primer prototipo usa almacenamiento local y datos de demostración. No sincroniza entre dispositivos y no debe usarse aún para solicitudes reales. Consulta `FIREBASE-PENDIENTE.md` para completar la conexión multiusuario segura con Firebase.
+## Publicación
+Publica el contenido de esta carpeta en la rama `main` de GitHub Pages. Después abre el sitio y actualiza la página; si el teléfono conserva la versión anterior, cierra la PWA y vuelve a abrirla.

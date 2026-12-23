@@ -12,28 +12,188 @@
 </style></head>
 <body><div class="shell">
 <header class="top"><div class="brand"><div class="logo">MF</div><div><h1>MATERIAL FLOW</h1><small>Control de solicitudes y surtido</small></div></div><div class="topright"><span class="pill" id="roleBadge">Modo demostración</span><button class="btn lime small" id="switchUser">Cambiar usuario</button></div></header>
-<div id="login" class="panel login"><h2>Bienvenido a MATERIAL FLOW</h2><p class="muted">Selecciona el perfil para explorar el prototipo.</p><div class="rolegrid"><button class="role selected" data-role="technician">Técnico</button><button class="role" data-role="supplier">Surtidora</button><button class="role" data-role="admin">Administrador</button></div><div class="formgrid"><div class="field"><label>Nombre completo</label><input id="loginName" placeholder="Ej. Carlos Rodríguez"></div><div class="field"><label>Número de empleado</label><input id="loginEmployee" placeholder="Ej. 123456"></div></div><button class="btn lime" style="width:100%;margin-top:15px" id="enter">Entrar al prototipo</button><div class="notice">Este prototipo guarda datos en este navegador. Para que varios teléfonos y la computadora compartan solicitudes, falta conectar el proyecto Firebase y configurar accesos reales.</div></div>
+<div id="login" class="panel login">
+<h2>Bienvenido a MATERIAL FLOW</h2>
+<p class="muted">Inicia sesión para consultar y gestionar solicitudes compartidas.</p>
+<div class="formgrid">
+<div class="field full"><label>Correo electrónico</label><input id="authEmail" type="email" autocomplete="username" required placeholder="nombre@empresa.com"></div>
+<div class="field full"><label>Contraseña</label><input id="authPassword" type="password" autocomplete="current-password" required placeholder="Contraseña"></div>
+<div id="registerFields" class="full hidden">
+<div class="formgrid">
+<div class="field"><label>Nombre completo</label><input id="registerName" autocomplete="name" placeholder="Nombre del técnico"></div>
+<div class="field"><label>Número de empleado</label><input id="registerEmployee" placeholder="Número de empleado"></div>
+</div>
+</div>
+</div>
+<div class="row" style="margin-top:15px">
+<button class="btn lime" id="loginBtn" style="flex:1">Iniciar sesión</button>
+<button class="btn light" id="registerToggle" style="flex:1">Registrar técnico</button>
+</div>
+<p id="authMessage" class="notice" role="status">Los técnicos pueden crear su cuenta. Las cuentas de surtidora y administrador deben ser dadas de alta por el administrador en Firebase.</p>
+</div>
 <div id="app" class="layout hidden"><aside class="side"><div class="side-label">MENÚ PRINCIPAL</div><button class="nav active" data-view="home">▦ Resumen</button><button class="nav" data-view="new" id="newNav">＋ Nueva solicitud</button><button class="nav" data-view="requests">☷ Solicitudes</button><button class="nav" data-view="history">◷ Historial</button><button class="nav" data-view="users" id="usersNav">♙ Usuarios</button></aside><main class="content"><div id="view"></div></main></div><div class="foot">MATERIAL FLOW · Prototipo inicial · No usar todavía para solicitudes reales</div></div>
-<script>
-const KEY='material-flow-demo-v1';let state=JSON.parse(localStorage.getItem(KEY)||'{"requests":[],"users":[]}');let role='technician',person={name:'',employee:''},view='home';
-const $=id=>document.getElementById(id);const save=()=>localStorage.setItem(KEY,JSON.stringify(state));const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-document.querySelectorAll('.role').forEach(b=>b.onclick=()=>{document.querySelectorAll('.role').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');role=b.dataset.role;});
-$('enter').onclick=()=>{person.name=$('loginName').value.trim();person.employee=$('loginEmployee').value.trim();if(!person.name||!person.employee){alert('Escribe nombre y número de empleado.');return}if(role==='admin'&&person.employee!=='ADMIN'){alert('En este prototipo, escribe ADMIN como número de empleado para entrar al panel de demostración.');return}openApp();};
-$('switchUser').onclick=()=>{$('app').classList.add('hidden');$('login').classList.remove('hidden')};
-function openApp(){$('login').classList.add('hidden');$('app').classList.remove('hidden');$('roleBadge').textContent=role==='admin'?'Administrador':role==='supplier'?'Surtidora':'Técnico';$('newNav').classList.toggle('hidden',role!=='technician');$('usersNav').classList.toggle('hidden',role!=='admin');document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view==='home'));render('home')}
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, onSnapshot, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBPKIpsDZen2xsgt19hIPZ0UJvRsGkAED8",
+  authDomain: "material-flow-e30c7.firebaseapp.com",
+  projectId: "material-flow-e30c7",
+  storageBucket: "material-flow-e30c7.firebasestorage.app",
+  messagingSenderId: "1021952333657",
+  appId: "1:1021952333657:web:3b4c0d759ab11a24b5de48"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let role = 'technician', person = null, view = 'home', requests = [], unsubscribeRequests = null, registering = false;
+
+$('registerToggle').onclick = () => {
+  registering = !registering;
+  $('registerFields').classList.toggle('hidden', !registering);
+  $('loginBtn').textContent = registering ? 'Crear cuenta de técnico' : 'Iniciar sesión';
+  $('registerToggle').textContent = registering ? 'Ya tengo cuenta' : 'Registrar técnico';
+  $('authMessage').textContent = registering
+    ? 'El registro público crea únicamente cuentas de técnico. Para surtidora y administrador se requiere alta autorizada.'
+    : 'Inicia sesión con tu cuenta de MATERIAL FLOW.';
+};
+$('loginBtn').onclick = async () => {
+  const email = $('authEmail').value.trim(), password = $('authPassword').value;
+  if (!email || !password) return authMsg('Escribe tu correo y contraseña.', true);
+  $('loginBtn').disabled = true;
+  try {
+    if (registering) {
+      const name = $('registerName').value.trim(), employee = $('registerEmployee').value.trim();
+      if (!name || !employee) throw new Error('Escribe tu nombre y número de empleado.');
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await setDoc(doc(db, 'users', cred.user.uid), {
+        name, employee, email, role: 'technician', active: true, createdAt: serverTimestamp()
+      });
+    } else {
+      await signInWithEmailAndPassword(auth, email, password);
+    }
+  } catch (e) {
+    if (auth.currentUser && registering) await signOut(auth);
+    authMsg(firebaseError(e), true);
+  } finally { $('loginBtn').disabled = false; }
+};
+function authMsg(message, error=false) {
+  $('authMessage').textContent = message;
+  $('authMessage').style.background = error ? '#fff0ed' : '#eef4ee';
+  $('authMessage').style.color = error ? '#9d2d22' : '#405548';
+}
+onAuthStateChanged(auth, async user => {
+  if (unsubscribeRequests) { unsubscribeRequests(); unsubscribeRequests = null; }
+  if (!user) {
+    person = null; requests = [];
+    $('app').classList.add('hidden'); $('login').classList.remove('hidden');
+    $('roleBadge').textContent = 'Acceso requerido';
+    return;
+  }
+  try {
+    const profileSnap = await getDoc(doc(db, 'users', user.uid));
+    if (!profileSnap.exists() || profileSnap.data().active === false) {
+      await signOut(auth);
+      authMsg('Tu cuenta no tiene un perfil autorizado en MATERIAL FLOW. Contacta al administrador.', true);
+      return;
+    }
+    person = { uid: user.uid, ...profileSnap.data(), email: user.email || profileSnap.data().email || '' };
+    role = person.role;
+    if (!['technician','supplier','admin'].includes(role)) throw new Error('Perfil con rol no válido.');
+    openApp();
+    const requestQuery = role === 'technician'
+      ? query(collection(db, 'requests'), where('uid', '==', user.uid))
+      : collection(db, 'requests');
+    unsubscribeRequests = onSnapshot(requestQuery, snap => {
+      requests = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      requests.sort((a,b)=>(b.created||0)-(a.created||0));
+      if (!$('app').classList.contains('hidden')) render(view);
+    }, err => authMsg('No se pudieron cargar las solicitudes: ' + err.message, true));
+  } catch (e) {
+    await signOut(auth);
+    authMsg(firebaseError(e), true);
+  }
+});
+$('switchUser').onclick = async () => { if (unsubscribeRequests) unsubscribeRequests(); await signOut(auth); };
+function firebaseError(e) {
+  const code = e?.code || '';
+  const map = {
+    'auth/invalid-email':'El correo no tiene un formato válido.',
+    'auth/user-not-found':'No existe una cuenta con ese correo.',
+    'auth/wrong-password':'La contraseña es incorrecta.',
+    'auth/invalid-credential':'Correo o contraseña incorrectos.',
+    'auth/email-already-in-use':'Ese correo ya está registrado.',
+    'auth/weak-password':'La contraseña debe tener al menos 6 caracteres.',
+    'auth/too-many-requests':'Demasiados intentos. Espera un momento e inténtalo de nuevo.',
+    'permission-denied':'Firebase rechazó la operación por las reglas de seguridad. Revisa las reglas indicadas en FIRESTORE_RULES.txt.'
+  };
+  return map[code] || e?.message || 'Ocurrió un error inesperado.';
+}
+function openApp() {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  $('roleBadge').textContent = role==='admin'?'Administrador':role==='supplier'?'Surtidora':'Técnico';
+  $('newNav').classList.toggle('hidden',role!=='technician');
+  $('usersNav').classList.toggle('hidden',role!=='admin');
+  document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view==='home'));
+  render('home');
+}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>render(b.dataset.view));
 function statusLabel(s){return s==='pending'?'Pendiente':s==='process'?'En proceso':'Surtido'}
-function card(r,controls=false){return `<article class="request"><div><h3>${esc(r.material)} <span class="tag">${esc(r.quantity)} pzas.</span></h3><div class="meta"><span>👤 ${esc(r.name)} (${esc(r.employee)})</span><span>📍 ${esc(r.line)} · Estación ${esc(r.station)}</span><span>🔢 ${esc(r.part||'Sin número de parte')}</span><span>🕒 ${new Date(r.created).toLocaleString('es-MX')}</span>${r.priority==='urgent'?'<span class="urgent">● URGENTE</span>':''}</div>${r.comments?`<p class="muted" style="font-size:12px;margin:8px 0 0">${esc(r.comments)}</p>`:''}</div><div class="actions"><span class="status ${r.status}">${statusLabel(r.status)}</span>${controls&&r.status!=='done'?`<button class="btn light small" onclick="setStatus('${r.id}','process')">En proceso</button><button class="btn lime small" onclick="setStatus('${r.id}','done')">Marcar surtido</button>`:''}</div></article>`}
-function render(v){view=v;document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));let all=state.requests.slice().sort((a,b)=>b.created-a.created);let mine=role==='technician'?all.filter(r=>r.employee===person.employee):all;let pending=mine.filter(r=>r.status!=='done');let done=mine.filter(r=>r.status==='done');let title={home:'Resumen',new:'Nueva solicitud',requests:role==='technician'?'Mis solicitudes':'Solicitudes recibidas',history:'Historial de surtido',users:'Administración de usuarios'}[v]||'Resumen';let html=`<div class="heading"><div><h2>${title}</h2><div class="muted">${role==='technician'?'Consulta y seguimiento de tus materiales':role==='supplier'?'Organiza las entregas por línea y estación':'Control general de MATERIAL FLOW'}</div></div>${v==='requests'&&role==='supplier'?'<button class="btn light small" onclick="render(&quot;requests&quot;)">↻ Actualizar</button>':''}</div>`;
-if(v==='home'){html+=`<div class="stats"><div class="card stat"><strong>${pending.length}</strong><span>PENDIENTES</span></div><div class="card stat"><strong>${mine.filter(r=>r.status==='process').length}</strong><span>EN PROCESO</span></div><div class="card stat"><strong>${done.length}</strong><span>SURTIDAS</span></div></div><section class="panel"><div class="row" style="justify-content:space-between"><b>Solicitudes recientes</b>${role==='technician'?'<button class="btn lime small" onclick="render(&quot;new&quot;)">＋ Solicitar material</button>':''}</div><div class="request-list" style="margin-top:12px">${(role==='technician'?mine:all).slice(0,5).map(r=>card(r,role!=='technician')).join('')||'<div class="empty">Todavía no hay solicitudes.</div>'}</div></section>`}
-if(v==='new'&&role==='technician'){html+=`<section class="panel"><form id="requestForm" class="formgrid"><div class="field full"><label>Material solicitado *</label><input name="material" required placeholder="Ej. Pernos, manguera, conector..."></div><div class="field"><label>Número de parte (opcional)</label><input name="part" placeholder="Número de parte"></div><div class="field"><label>Cantidad *</label><input name="quantity" type="number" min="1" required placeholder="Ej. 10"></div><div class="field"><label>Línea *</label><input name="line" required placeholder="Ej. Línea 2"></div><div class="field"><label>Estación *</label><input name="station" required placeholder="Ej. Estación 15"></div><div class="field"><label>Prioridad</label><select name="priority"><option value="normal">Normal</option><option value="urgent">Urgente</option></select></div><div class="field full"><label>Comentarios (opcional)</label><textarea name="comments" placeholder="Indica detalles útiles para la entrega..."></textarea></div><div class="full row"><button class="btn lime" type="submit">Enviar solicitud</button><span class="muted" style="font-size:12px">Se registrará a tu nombre.</span></div></form></section>`}
-if(v==='requests'){let rows=role==='technician'?mine.filter(r=>r.status!=='done'):all.filter(r=>r.status!=='done');html+=`<section class="panel"><div class="filters"><div class="field"><label>Filtrar por línea</label><input id="filterLine" placeholder="Todas las líneas"></div><div class="field"><label>Filtrar por estación</label><input id="filterStation" placeholder="Todas las estaciones"></div><div class="field"><label>Ordenar</label><select id="sortBy"><option value="line">Línea y estación</option><option value="new">Más recientes</option><option value="urgent">Urgentes primero</option></select></div></div><div id="filtered" class="request-list">${rows.map(r=>card(r,role!=='technician')).join('')||'<div class="empty">No hay solicitudes pendientes.</div>'}</div></section>`}
-if(v==='history'){html+=`<section class="panel"><div class="request-list">${done.map(r=>card(r,false)).join('')||'<div class="empty">Todavía no hay materiales surtidos.</div>'}</div></section>`}
-if(v==='users'&&role==='admin'){html+=`<section class="panel"><h3>Usuarios registrados en este prototipo</h3><p class="muted">La administración real de cuentas y dispositivos se habilitará con Firebase Authentication.</p><div class="empty">La versión conectada permitirá dar de alta técnicos, asignar un dispositivo y autorizar cambios.</div></section>`}
-$('view').innerHTML=html;
-if(v==='new')$('requestForm').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target),r={id:crypto.randomUUID(),name:person.name,employee:person.employee,material:f.get('material').trim(),part:f.get('part').trim(),quantity:Number(f.get('quantity')),line:f.get('line').trim(),station:f.get('station').trim(),priority:f.get('priority'),comments:f.get('comments').trim(),status:'pending',created:Date.now()};state.requests.push(r);save();alert('Solicitud registrada en este dispositivo.');render('requests')};
-if(v==='requests'){let apply=()=>{let l=($('filterLine')?.value||'').toLowerCase(),s=($('filterStation')?.value||'').toLowerCase(),sort=$('sortBy')?.value,arr=(role==='technician'?mine.filter(r=>r.status!=='done'):all.filter(r=>r.status!=='done')).filter(r=>r.line.toLowerCase().includes(l)&&r.station.toLowerCase().includes(s));if(sort==='line')arr.sort((a,b)=>(a.line+a.station).localeCompare(b.line+b.station,'es'));if(sort==='urgent')arr.sort((a,b)=>(b.priority==='urgent')-(a.priority==='urgent'));if(sort==='new')arr.sort((a,b)=>b.created-a.created);$('filtered').innerHTML=arr.map(r=>card(r,role!=='technician')).join('')||'<div class="empty">No hay coincidencias.</div>'};['filterLine','filterStation','sortBy'].forEach(id=>$(id).oninput=apply)}
+function card(r,controls=false){
+ return `<article class="request"><div><h3>${esc(r.material)} <span class="tag">${esc(r.quantity)} pzas.</span></h3><div class="meta"><span>👤 ${esc(r.name)} (${esc(r.employee)})</span><span>📍 ${esc(r.line)} · Estación ${esc(r.station)}</span><span>🔢 ${esc(r.part||'Sin número de parte')}</span><span>🕒 ${r.created ? new Date(r.created).toLocaleString('es-MX') : 'Registrando...'}</span>${r.priority==='urgent'?'<span class="urgent">● URGENTE</span>':''}</div>${r.comments?`<p class="muted" style="font-size:12px;margin:8px 0 0">${esc(r.comments)}</p>`:''}</div><div class="actions"><span class="status ${r.status}">${statusLabel(r.status)}</span>${controls&&r.status!=='done'?`<button class="btn light small" onclick="setStatus('${r.id}','process')">En proceso</button><button class="btn lime small" onclick="setStatus('${r.id}','done')">Marcar surtido</button>`:''}</div></article>`;
 }
-window.setStatus=(id,s)=>{let r=state.requests.find(x=>x.id===id);if(!r)return;r.status=s;r.updated=Date.now();if(s==='done')r.fulfilledBy=person.name;save();render(view)};
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
+function render(v){
+ view=v; document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+ const all=requests.slice(), mine=role==='technician'?all.filter(r=>r.uid===person.uid):all;
+ const pending=mine.filter(r=>r.status!=='done'), done=mine.filter(r=>r.status==='done');
+ const title={home:'Resumen',new:'Nueva solicitud',requests:role==='technician'?'Mis solicitudes':'Solicitudes recibidas',history:'Historial de surtido',users:'Administración de usuarios'}[v]||'Resumen';
+ let html=`<div class="heading"><div><h2>${title}</h2><div class="muted">${role==='technician'?'Consulta y seguimiento de tus materiales':role==='supplier'?'Organiza las entregas por línea y estación':'Control general de MATERIAL FLOW'}</div></div>${v==='requests'&&role==='supplier'?'<span class="status process">Sincronización en tiempo real</span>':''}</div>`;
+ if(v==='home') html+=`<div class="stats"><div class="card stat"><strong>${pending.length}</strong><span>PENDIENTES</span></div><div class="card stat"><strong>${mine.filter(r=>r.status==='process').length}</strong><span>EN PROCESO</span></div><div class="card stat"><strong>${done.length}</strong><span>SURTIDAS</span></div></div><section class="panel"><div class="row" style="justify-content:space-between"><b>Solicitudes recientes</b>${role==='technician'?'<button class="btn lime small" onclick="render(&quot;new&quot;)">＋ Solicitar material</button>':''}</div><div class="request-list" style="margin-top:12px">${(role==='technician'?mine:all).slice(0,5).map(r=>card(r,role!=='technician')).join('')||'<div class="empty">Todavía no hay solicitudes.</div>'}</div></section>`;
+ if(v==='new'&&role==='technician') html+=`<section class="panel"><form id="requestForm" class="formgrid"><div class="field full"><label>Material solicitado *</label><input name="material" required placeholder="Ej. Pernos, manguera, conector..."></div><div class="field"><label>Número de parte (opcional)</label><input name="part" placeholder="Número de parte"></div><div class="field"><label>Cantidad *</label><input name="quantity" type="number" min="1" required placeholder="Ej. 10"></div><div class="field"><label>Línea *</label><input name="line" required placeholder="Ej. Línea 2"></div><div class="field"><label>Estación *</label><input name="station" required placeholder="Ej. Estación 15"></div><div class="field"><label>Prioridad</label><select name="priority"><option value="normal">Normal</option><option value="urgent">Urgente</option></select></div><div class="field full"><label>Comentarios (opcional)</label><textarea name="comments" placeholder="Indica detalles útiles para la entrega..."></textarea></div><div class="full row"><button class="btn lime" type="submit">Enviar solicitud</button><span class="muted" style="font-size:12px">Se registrará a tu nombre.</span></div></form></section>`;
+ if(v==='requests'){const rows=role==='technician'?mine.filter(r=>r.status!=='done'):all.filter(r=>r.status!=='done');html+=`<section class="panel"><div class="filters"><div class="field"><label>Filtrar por línea</label><input id="filterLine" placeholder="Todas las líneas"></div><div class="field"><label>Filtrar por estación</label><input id="filterStation" placeholder="Todas las estaciones"></div><div class="field"><label>Ordenar</label><select id="sortBy"><option value="line">Línea y estación</option><option value="new">Más recientes</option><option value="urgent">Urgentes primero</option></select></div></div><div id="filtered" class="request-list">${rows.map(r=>card(r,role!=='technician')).join('')||'<div class="empty">No hay solicitudes pendientes.</div>'}</div></section>`}
+ if(v==='history') html+=`<section class="panel"><div class="request-list">${done.map(r=>card(r,false)).join('')||'<div class="empty">Todavía no hay materiales surtidos.</div>'}</div></section>`;
+ if(v==='users'&&role==='admin') html+=`<section class="panel"><h3>Usuarios autorizados</h3><p class="muted">Las cuentas se crean en Firebase Authentication y su perfil se registra en la colección users. El alta de roles de surtidora y administrador debe realizarla una persona administradora.</p><div class="notice">Para agregar o desactivar usuarios, consulta la guía FIRESTORE_RULES.txt incluida en este paquete.</div></section>`;
+ $('view').innerHTML=html;
+ if(v==='new'&&role==='technician') $('requestForm').onsubmit=async e=>{
+   e.preventDefault(); const button=e.submitter; button.disabled=true;
+   try {
+     const f=new FormData(e.target);
+     await addDoc(collection(db,'requests'),{
+       uid:person.uid, name:person.name, employee:person.employee,
+       material:String(f.get('material')).trim(), part:String(f.get('part')).trim(),
+       quantity:Number(f.get('quantity')), line:String(f.get('line')).trim(),
+       station:String(f.get('station')).trim(), priority:String(f.get('priority')),
+       comments:String(f.get('comments')).trim(), status:'pending',
+       created:Date.now(), createdAt:serverTimestamp()
+     });
+     alert('Solicitud enviada. La surtidora podrá verla en tiempo real.');
+     render('requests');
+   } catch(err){alert(firebaseError(err));button.disabled=false;}
+ };
+ if(v==='requests'){
+   const apply=()=>{
+     const l=($('filterLine')?.value||'').toLowerCase(), s=($('filterStation')?.value||'').toLowerCase(), sort=$('sortBy')?.value;
+     let arr=(role==='technician'?mine.filter(r=>r.status!=='done'):all.filter(r=>r.status!=='done')).filter(r=>(r.line||'').toLowerCase().includes(l)&&(r.station||'').toLowerCase().includes(s));
+     if(sort==='line')arr.sort((a,b)=>(a.line+a.station).localeCompare(b.line+b.station,'es'));
+     if(sort==='urgent')arr.sort((a,b)=>(b.priority==='urgent')-(a.priority==='urgent'));
+     if(sort==='new')arr.sort((a,b)=>(b.created||0)-(a.created||0));
+     $('filtered').innerHTML=arr.map(r=>card(r,role!=='technician')).join('')||'<div class="empty">No hay coincidencias.</div>';
+   };
+   ['filterLine','filterStation','sortBy'].forEach(id=>$(id).oninput=apply);
+ }
+}
+window.render=render;
+window.setStatus=async (id,s)=>{
+ if(!['process','done'].includes(s)||!['supplier','admin'].includes(role))return;
+ try{
+   const update={status:s,updated:Date.now()};
+   if(s==='done'){update.fulfilledBy=person.name;update.fulfilledByUid=person.uid;}
+   await updateDoc(doc(db,'requests',id),update);
+ }catch(e){alert(firebaseError(e));}
+};
+if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script></body></html>

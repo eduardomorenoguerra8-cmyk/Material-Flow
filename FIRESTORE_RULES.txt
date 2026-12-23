@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && profile().role == 'admin' && profile().active == true; }
+    function isSupplier() { return signedIn() && profile().role == 'supplier' && profile().active == true; }
+    function isTechnician() { return signedIn() && profile().role == 'technician' && profile().active == true; }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role == 'technician'
+        && request.resource.data.active == true
+        && request.resource.data.keys().hasOnly(['name','employee','email','role','active','createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.employee is string;
+      allow update, delete: if isAdmin();
+    }
+    match /requests/{requestId} {
+      allow create: if isTechnician()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.material is string
+        && request.resource.data.quantity is number
+        && request.resource.data.line is string
+        && request.resource.data.station is string
+        && request.resource.data.keys().hasOnly(['uid','name','employee','material','part','quantity','line','station','priority','comments','status','created','createdAt']);
+      allow read: if isAdmin() || isSupplier() || (isTechnician() && resource.data.uid == request.auth.uid);
+      allow update: if isAdmin() || (isSupplier()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updated','fulfilledBy','fulfilledByUid'])
+        && request.resource.data.status in ['process','done']);
+      allow delete: if isAdmin();
+    }
+  }
+}
