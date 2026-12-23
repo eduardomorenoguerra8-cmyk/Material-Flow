@@ -17,8 +17,7 @@
   OneSignalDeferred.push(async function(OneSignal) {
     await OneSignal.init({
       appId: "9eca8125-a6d3-4592-8e0f-e54ef2213b22",
-      serviceWorkerPath: "/Material-Flow/OneSignalSDKWorker.js",
-      serviceWorkerParam: { scope: "/Material-Flow/" }
+      serviceWorkerPath: "OneSignalSDKWorker.js"
     });
   });
 </script>
@@ -59,6 +58,24 @@ const firebaseConfig = {
   messagingSenderId: "1021952333657",
   appId: "1:1021952333657:web:3b4c0d759ab11a24b5de48"
 };
+// URL del Worker: completar después de publicarlo en Cloudflare.
+const NOTIFICATION_WORKER_URL = "PEGAR_AQUI_URL_DEL_WORKER";
+async function sendServerNotification(event, requestData) {
+  if (!NOTIFICATION_WORKER_URL.startsWith("https://")) {
+    console.info("Notificaciones push automáticas pendientes: falta la URL del Worker.");
+    return;
+  }
+  const currentUser = auth.currentUser;
+  if (!currentUser) return;
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(NOTIFICATION_WORKER_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+    body: JSON.stringify({ event, request: requestData })
+  });
+  if (!response.ok) throw new Error(`No se pudo enviar el aviso (${response.status}).`);
+  return response.json();
+}
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
@@ -77,17 +94,8 @@ $('enableNotices').onclick=async()=>{
     await new Promise((resolve, reject) => {
       window.OneSignalDeferred.push(async OneSignal => {
         try {
-          if (OneSignal.Notifications.permission !== true) {
-            if (OneSignal.Slidedown?.promptPush) await OneSignal.Slidedown.promptPush();
-            else await OneSignal.Notifications.requestPermission();
-          }
-          if (OneSignal.Notifications.permission === true) {
-            await OneSignal.User.PushSubscription.optIn();
-            $('enableNotices').textContent = 'Avisos activados';
-            showNotice('MATERIAL FLOW', 'Permiso concedido. Este dispositivo quedó registrado para recibir avisos.');
-          } else {
-            alert('No se concedió el permiso. En Chrome, permite las notificaciones para este sitio y vuelve a intentarlo.');
-          }
+          if (OneSignal.Slidedown?.promptPush) await OneSignal.Slidedown.promptPush();
+          else await OneSignal.Notifications.requestPermission();
           resolve();
         } catch (err) { reject(err); }
       });
@@ -242,14 +250,17 @@ function render(v){
    e.preventDefault(); const button=e.submitter; button.disabled=true;
    try {
      const f=new FormData(e.target);
-     await addDoc(collection(db,'requests'),{
+     const requestPayload = {
        uid:person.uid, name:person.name, employee:person.employee,
        material:String(f.get('material')).trim(), part:String(f.get('part')).trim(),
        quantity:Number(f.get('quantity')), line:String(f.get('line')).trim(),
        station:String(f.get('station')).trim(), priority:String(f.get('priority')),
        comments:String(f.get('comments')).trim(), status:'pending',
        created:Date.now(), createdAt:serverTimestamp()
-     });
+     };
+     const createdRequest = await addDoc(collection(db,'requests'), requestPayload);
+     try { await sendServerNotification('request_created', { ...requestPayload, id: createdRequest.id }); }
+     catch (notifyError) { console.error('Aviso a surtidora pendiente:', notifyError); }
      alert('Solicitud enviada. La surtidora podrá verla en tiempo real.');
      render('requests');
    } catch(err){alert(firebaseError(err));button.disabled=false;}
@@ -273,6 +284,13 @@ window.setStatus=async (id,s)=>{
    const update={status:s,updated:Date.now()};
    if(s==='done'){update.fulfilledBy=person.name;update.fulfilledByUid=person.uid;}
    await updateDoc(doc(db,'requests',id),update);
+   if (s === 'done') {
+     const requestData = requests.find(r => r.id === id);
+     if (requestData) {
+       try { await sendServerNotification('request_fulfilled', { ...requestData, id, status: 'done' }); }
+       catch (notifyError) { console.error('Aviso al técnico pendiente:', notifyError); }
+     }
+   }
  }catch(e){alert(firebaseError(e));}
 };
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
